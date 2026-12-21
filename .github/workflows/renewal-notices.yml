@@ -2,8 +2,6 @@ name: GGTC yearly renewal notices
 
 on:
   schedule:
-    # Twice a day (6:23 AM and 2:23 PM Eastern in winter). The second run is a
-    # backup: anything already sent is never sent again.
     # GitHub can delay or drop scheduled runs, so run every 2 hours.
     # Safe: sent.json dedup means nobody is ever sent twice.
     - cron: "23 */2 * * *"
