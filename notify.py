@@ -250,13 +250,22 @@ def main():
         sys.exit("GHL_WEBHOOK_URL secret is missing")
 
     if MODE == "test":
+        # Fake member renewing exactly LEAD_DAYS from today (Eastern), sent to TEST_EMAIL if given.
+        import random
+        from datetime import timedelta
+        first = random.choice(["Jordan", "Taylor", "Morgan", "Riley", "Avery", "Casey", "Quinn", "Harper"])
+        last = random.choice(["Rivera", "Bennett", "Collins", "Hayes", "Brooks", "Foster", "Reyes", "Sullivan"])
+        d = (now.astimezone(ET) + timedelta(days=LEAD_DAYS))
+        ymd, text = d.strftime("%Y-%m-%d"), d.strftime("%B %-d, %Y")
         sample = {
-            "event": "yearly_renewal_7_days", "full_name": "Test Renewal", "first_name": "Test",
-            "last_name": "Renewal", "email": "renewal-test@example.com", "phone": "+15555550123",
-            "renewal_date": "2026-12-31", "renewal_date_text": "December 31, 2026",
-            "subscription_end_date": "2026-12-31", "subscription_end_date_text": "December 31, 2026",
-            "charge_date": "2026-12-31", "charge_date_text": "December 31, 2026",
-            "days_until_renewal": 7, "amount": 799.0, "amount_text": "$799.00", "currency": "USD",
+            "event": "yearly_renewal_7_days", "full_name": f"{first} {last}", "first_name": first,
+            "last_name": last,
+            "email": (os.environ.get("TEST_EMAIL") or "renewal-test@example.com").strip().lower(),
+            "phone": "+1555" + str(random.randint(1000000, 9999999)),
+            "renewal_date": ymd, "renewal_date_text": text,
+            "subscription_end_date": ymd, "subscription_end_date_text": text,
+            "charge_date": ymd, "charge_date_text": text,
+            "days_until_renewal": LEAD_DAYS, "amount": 799.0, "amount_text": "$799.00", "currency": "USD",
             "product": "GoGet'Em Community Yearly", "plan": "Yearly",
             "stripe_subscription_id": "sub_TEST", "stripe_customer_id": "cus_TEST", "test": True,
         }

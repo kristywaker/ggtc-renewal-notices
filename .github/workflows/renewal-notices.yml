@@ -14,6 +14,10 @@ on:
         default: dry-run
         type: choice
         options: [dry-run, live, test]
+      test_email:
+        description: "test mode only: email to put on the fake record"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -39,6 +43,7 @@ jobs:
           GHL_WEBHOOK_URL: ${{ secrets.GHL_WEBHOOK_URL }}
           # Manual runs pass a mode; scheduled runs use "mode" in config.json.
           MODE: ${{ github.event.inputs.mode }}
+          TEST_EMAIL: ${{ github.event.inputs.test_email }}
         run: python notify.py
 
       - name: Save the sent log
