@@ -21,6 +21,8 @@ Actions twice a day, so no computer has to be on.
   "full_name": "Chanel Stafford", "first_name": "Chanel", "last_name": "Stafford",
   "email": "member@example.com", "phone": "+19165550000",
   "renewal_date": "2026-12-28", "renewal_date_text": "December 28, 2026",
+  "subscription_end_date": "2026-12-28", "subscription_end_date_text": "December 28, 2026",
+  "charge_date": "2026-12-28", "charge_date_text": "December 28, 2026",
   "days_until_renewal": 7,
   "amount": 799.0, "amount_text": "$799.00", "currency": "USD",
   "product": "GoGet'Em Community Yearly", "plan": "Yearly",
