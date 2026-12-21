@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""GGTC yearly renewal notices.
+
+Every run: read Stripe (read-only key), find yearly GoGet'Em Community
+subscriptions that renew in 1..7 days (US Eastern dates), and POST one
+webhook per subscription renewal to GoHighLevel. Each renewal is sent once:
+sent renewals are recorded in state/sent.json (committed back by the workflow).
+
+Modes (env MODE):
+  dry-run  list who would fire, send nothing (default)
+  live     send for real
+  test     send ONE sample payload (fake person) so GHL can map fields
+
+Python standard library only, so nothing to install and nothing to break.
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+ET = ZoneInfo("America/New_York")
+STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "sent.json")
+LEAD_DAYS = 7          # notify when renewal is this many days out
+CATCH_UP_MIN_DAYS = 1  # if a run was missed, still send until 1 day before renewal
+
+# Staff and test accounts: never notified.
+EXCLUDE_EMAILS = {
+    "akinwandesammy02@gmail.com",
+    "tech@gogosrealestate.com",
+    "assistant@gogopreneur.com",
+    "nsduraes@icloud.com",
+    "nataliasduraes@gmail.com",
+}
+EXCLUDE_NAMES = {"samuel akinwande"}
+
+STRIPE_KEY = os.environ.get("STRIPE_READ_KEY", "").strip()
+WEBHOOK_URL = os.environ.get("GHL_WEBHOOK_URL", "").strip()
+MODE = os.environ.get("MODE", "dry-run").strip().lower()
+SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY")
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def summary(md):
+    if SUMMARY:
+        with open(SUMMARY, "a", encoding="utf-8") as f:
+            f.write(md + "\n")
+
+
+def stripe_get(path, params):
+    """GET from the Stripe API with retries. Read-only by construction."""
+    query = urllib.parse.urlencode(params, doseq=True)
+    url = f"https://api.stripe.com/v1/{path}?{query}"
+    for attempt in range(5):
+        req = urllib.request.Request(url, headers={
+            "Authorization": f"Bearer {STRIPE_KEY}",
+            "Stripe-Version": "2024-06-20",  # pinned: current_period_end lives on the subscription
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")[:300]
+            if e.code in (429, 500, 502, 503, 504) and attempt < 4:
+                time.sleep(2 ** attempt * 3)
+                continue
+            raise RuntimeError(f"Stripe {path} failed: HTTP {e.code} {body}")
+        except urllib.error.URLError as e:
+            if attempt < 4:
+                time.sleep(2 ** attempt * 3)
+                continue
+            raise RuntimeError(f"Stripe {path} unreachable: {e}")
+
+
+def stripe_list(path, params):
+    out, after = [], None
+    while True:
+        p = dict(params, limit=100)
+        if after:
+            p["starting_after"] = after
+        page = stripe_get(path, p)
+        out.extend(page["data"])
+        if not page.get("has_more"):
+            return out
+        after = page["data"][-1]["id"]
+
+
+def post_webhook(payload):
+    data = json.dumps(payload).encode("utf-8")
+    last = None
+    for attempt in range(5):
+        req = urllib.request.Request(WEBHOOK_URL, data=data, method="POST",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                if 200 <= r.status < 300:
+                    return r.status
+                last = f"HTTP {r.status}"
+        except urllib.error.HTTPError as e:
+            last = f"HTTP {e.code} {e.read().decode('utf-8', 'replace')[:200]}"
+            if e.code < 500 and e.code != 429:
+                break
+        except urllib.error.URLError as e:
+            last = str(e)
+        time.sleep(2 ** attempt * 3)
+    raise RuntimeError(f"webhook failed: {last}")
+
+
+def load_state():
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    return {"sent": {}}
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, sort_keys=True)
+        f.write("\n")
+
+
+def money(cents):
+    return f"${cents / 100:,.2f}"
+
+
+def split_name(full):
+    parts = (full or "").strip().split()
+    if not parts:
+        return "", ""
+    return parts[0], " ".join(parts[1:])
+
+
+def build_payload(sub, cust, product_name, amount_cents, renew_dt, days_out):
+    full = (cust.get("name") or "").strip()
+    first, last = split_name(full)
+    renew_et = renew_dt.astimezone(ET)
+    return {
+        "event": "yearly_renewal_7_days",
+        "full_name": full,
+        "first_name": first,
+        "last_name": last,
+        "email": (cust.get("email") or "").strip().lower(),
+        "phone": (cust.get("phone") or "").strip(),
+        "renewal_date": renew_et.strftime("%Y-%m-%d"),
+        "renewal_date_text": renew_et.strftime("%B %-d, %Y"),
+        "days_until_renewal": days_out,
+        "amount": round(amount_cents / 100, 2),
+        "amount_text": money(amount_cents),
+        "currency": (sub.get("currency") or "usd").upper(),
+        "product": product_name,
+        "plan": "Yearly",
+        "stripe_subscription_id": sub["id"],
+        "stripe_customer_id": cust.get("id", ""),
+    }
+
+
+def renewal_amount(sub, item):
+    price = item["price"]
+    cents = (price.get("unit_amount") or 0) * (item.get("quantity") or 1)
+    disc = sub.get("discount") or {}
+    coupon = disc.get("coupon") or {}
+    if coupon and coupon.get("duration") in ("forever", "repeating"):
+        if coupon.get("percent_off"):
+            cents = round(cents * (1 - coupon["percent_off"] / 100))
+        elif coupon.get("amount_off"):
+            cents = max(0, cents - coupon["amount_off"])
+    return cents
+
+
+def find_due(now):
+    products = {p["id"]: p.get("name") or "" for p in stripe_list("products", {})}
+    subs = []
+    for status in ("active", "trialing"):
+        subs += stripe_list("subscriptions", {"status": status, "expand[]": "data.customer"})
+
+    yearly_total, due, skipped = 0, [], []
+    today = now.astimezone(ET).date()
+    for sub in subs:
+        item = None
+        for it in sub["items"]["data"]:
+            name = products.get(it["price"].get("product"), "")
+            rec = it["price"].get("recurring") or {}
+            if "community" in name.lower() and rec.get("interval") == "year":
+                item = (it, name)
+                break
+        if not item:
+            continue
+        it, product_name = item
+        yearly_total += 1
+        cust = sub.get("customer") or {}
+        if not isinstance(cust, dict) or cust.get("deleted"):
+            continue
+        email = (cust.get("email") or "").strip().lower()
+        name = (cust.get("name") or "").strip()
+        period_end = sub.get("current_period_end") or it.get("current_period_end")
+        renew_dt = datetime.fromtimestamp(period_end, tz=timezone.utc)
+        days_out = (renew_dt.astimezone(ET).date() - today).days
+        if not (CATCH_UP_MIN_DAYS <= days_out <= LEAD_DAYS):
+            continue
+        who = f"{name or '(no name)'} <{email or 'no email'}>"
+        if sub.get("cancel_at_period_end") or (sub.get("cancel_at") and sub["cancel_at"] <= period_end):
+            skipped.append((who, "set to cancel, will not renew"))
+            continue
+        if email in EXCLUDE_EMAILS or name.lower() in EXCLUDE_NAMES:
+            skipped.append((who, "staff/test account"))
+            continue
+        if not email:
+            skipped.append((who, "no email in Stripe"))
+            continue
+        amount = renewal_amount(sub, it)
+        if amount <= 0:
+            skipped.append((who, "$0 renewal"))
+            continue
+        key = f"{sub['id']}:{period_end}"
+        due.append((key, build_payload(sub, cust, product_name, amount, renew_dt, days_out)))
+    return yearly_total, due, skipped
+
+
+def main():
+    now = datetime.now(timezone.utc)
+    log(f"Mode: {MODE}. Run at {now.astimezone(ET):%Y-%m-%d %H:%M} ET")
+    if MODE not in ("dry-run", "live", "test"):
+        sys.exit(f"Unknown MODE {MODE}")
+    if MODE in ("live", "test") and not WEBHOOK_URL:
+        sys.exit("GHL_WEBHOOK_URL secret is missing")
+
+    if MODE == "test":
+        sample = {
+            "event": "yearly_renewal_7_days", "full_name": "Test Renewal", "first_name": "Test",
+            "last_name": "Renewal", "email": "renewal-test@example.com", "phone": "+15555550123",
+            "renewal_date": "2026-12-31", "renewal_date_text": "December 31, 2026",
+            "days_until_renewal": 7, "amount": 799.0, "amount_text": "$799.00", "currency": "USD",
+            "product": "GoGet'Em Community Yearly", "plan": "Yearly",
+            "stripe_subscription_id": "sub_TEST", "stripe_customer_id": "cus_TEST", "test": True,
+        }
+        post_webhook(sample)
+        log("Test payload sent.")
+        summary("### Test payload sent to GHL\n```json\n" + json.dumps(sample, indent=2) + "\n```")
+        return
+
+    if not STRIPE_KEY:
+        sys.exit("STRIPE_READ_KEY secret is missing")
+
+    state = load_state()
+    yearly_total, due, skipped = find_due(now)
+    log(f"Yearly community subscriptions found: {yearly_total}")
+    if yearly_total == 0:
+        sys.exit("Found 0 yearly subscriptions: the Stripe key or data looks wrong. Failing so someone looks.")
+
+    pending = [(k, p) for k, p in due if k not in state["sent"]]
+    already = len(due) - len(pending)
+    summary(f"## GGTC renewal notices ({MODE})\nRun {now.astimezone(ET):%b %-d, %Y %-I:%M %p} ET. "
+            f"Yearly subs in Stripe: {yearly_total}. Due in {CATCH_UP_MIN_DAYS}-{LEAD_DAYS} days and not sent yet: "
+            f"{len(pending)}. Already sent earlier: {already}.\n")
+    if pending:
+        summary("| Name | Email | Phone | Renews | Days | Amount |\n|---|---|---|---|---|---|")
+    failures = []
+    for key, p in sorted(pending, key=lambda kp: kp[1]["renewal_date"]):
+        line = f"{p['full_name']} | {p['email']} | {p['phone'] or '-'} | {p['renewal_date']} | {p['days_until_renewal']} | {p['amount_text']}"
+        summary(f"| {line} |")
+        if MODE != "live":
+            log(f"WOULD SEND: {line}")
+            continue
+        try:
+            post_webhook(p)
+            state["sent"][key] = {"email": p["email"], "name": p["full_name"],
+                                  "renewal_date": p["renewal_date"], "sent_at": now.isoformat()}
+            save_state(state)  # save after each send so a crash never causes a repeat
+            log(f"SENT: {line}")
+        except Exception as e:  # keep going for the others, fail the run at the end
+            failures.append(f"{p['full_name']} <{p['email']}>: {e}")
+            log(f"FAILED: {line}: {e}")
+    if skipped:
+        summary("\n**Skipped (inside the window but will not be notified):**")
+        for who, why in skipped:
+            summary(f"- {who}: {why}")
+    if failures:
+        summary("\n**FAILED SENDS (will retry next run):**\n" + "\n".join(f"- {f}" for f in failures))
+        sys.exit(f"{len(failures)} webhook(s) failed; they will be retried on the next run")
+
+
+if __name__ == "__main__":
+    main()

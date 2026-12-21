@@ -1,0 +1,53 @@
+name: GGTC yearly renewal notices
+
+on:
+  schedule:
+    # Twice a day (6:23 AM and 2:23 PM Eastern in winter). The second run is a
+    # backup: anything already sent is never sent again.
+    - cron: "23 11 * * *"
+    - cron: "23 19 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run (list only), live (send), or test (one fake payload to GHL)"
+        required: true
+        default: dry-run
+        type: choice
+        options: [dry-run, live, test]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: renewal-notices
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Find renewals 7 days out and send to GHL
+        env:
+          STRIPE_READ_KEY: ${{ secrets.STRIPE_READ_KEY }}
+          GHL_WEBHOOK_URL: ${{ secrets.GHL_WEBHOOK_URL }}
+          # Scheduled runs use the repository variable NOTIFY_MODE (dry-run until switched to live).
+          MODE: ${{ github.event.inputs.mode || vars.NOTIFY_MODE || 'dry-run' }}
+        run: python notify.py
+
+      - name: Save the sent log
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain state)" ]; then
+            git config user.name "ggtc-renewal-bot"
+            git config user.email "ggtc-renewal-bot@users.noreply.github.com"
+            git add state
+            git commit -m "Record renewal notices sent $(date -u +%F)"
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          fi
