@@ -28,10 +28,12 @@ Actions twice a day, so no computer has to be on.
 }
 ```
 
-## Settings (repo Settings > Secrets and variables > Actions)
-- Secret `STRIPE_READ_KEY`: Stripe restricted key, Read on Subscriptions, Customers, Products, Prices. Nothing else.
-- Secret `GHL_WEBHOOK_URL`: the GHL inbound webhook URL.
-- Variable `NOTIFY_MODE`: `dry-run` (lists who would fire, sends nothing) or `live`.
+## Settings
+- Secret `STRIPE_READ_KEY` (repo Settings > Secrets and variables > Actions): Stripe restricted key,
+  Read on Subscriptions, Customers, Products, Prices. Nothing else.
+- `config.json`: `mode` for the scheduled runs (`dry-run` lists who would fire and sends nothing,
+  `live` sends) and `ghl_webhook_url`. A `GHL_WEBHOOK_URL` secret, if set, overrides the URL.
+- `state/last-run.md`: what the latest run did. `state/sent.json`: every renewal already sent.
 
 ## Run by hand
 Actions tab > "GGTC yearly renewal notices" > Run workflow > pick `dry-run`, `live` or `test`

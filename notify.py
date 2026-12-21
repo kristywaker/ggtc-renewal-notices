@@ -38,10 +38,18 @@ EXCLUDE_EMAILS = {
 }
 EXCLUDE_NAMES = {"samuel akinwande"}
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "config.json"), encoding="utf-8") as _f:
+    CONFIG = json.load(_f)
+
 STRIPE_KEY = os.environ.get("STRIPE_READ_KEY", "").strip()
-WEBHOOK_URL = os.environ.get("GHL_WEBHOOK_URL", "").strip()
-MODE = os.environ.get("MODE", "dry-run").strip().lower()
+# A GitHub secret wins; otherwise the URL in config.json is used.
+WEBHOOK_URL = (os.environ.get("GHL_WEBHOOK_URL") or CONFIG.get("ghl_webhook_url", "")).strip()
+# Manual runs pick a mode; scheduled runs use config.json "mode" (dry-run until switched to live).
+MODE = (os.environ.get("MODE") or CONFIG.get("mode", "dry-run")).strip().lower()
 SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY")
+REPORT_FILE = os.path.join(HERE, "state", "last-run.md")
+_report = []
 
 
 def log(msg):
@@ -49,6 +57,10 @@ def log(msg):
 
 
 def summary(md):
+    _report.append(md)
+    os.makedirs(os.path.dirname(REPORT_FILE), exist_ok=True)
+    with open(REPORT_FILE, "w", encoding="utf-8") as f:
+        f.write("\n".join(_report) + "\n")
     if SUMMARY:
         with open(SUMMARY, "a", encoding="utf-8") as f:
             f.write(md + "\n")
@@ -247,10 +259,16 @@ def main():
         return
 
     if not STRIPE_KEY:
+        summary(f"## GGTC renewal notices ({MODE})\nRun {now.astimezone(ET):%b %-d, %Y %-I:%M %p} ET. "
+                "STOPPED: the STRIPE_READ_KEY secret is missing in the repo settings.")
         sys.exit("STRIPE_READ_KEY secret is missing")
 
     state = load_state()
-    yearly_total, due, skipped = find_due(now)
+    try:
+        yearly_total, due, skipped = find_due(now)
+    except Exception as e:
+        summary(f"## GGTC renewal notices ({MODE})\nRun {now.astimezone(ET):%b %-d, %Y %-I:%M %p} ET. STOPPED: {e}")
+        raise
     log(f"Yearly community subscriptions found: {yearly_total}")
     if yearly_total == 0:
         sys.exit("Found 0 yearly subscriptions: the Stripe key or data looks wrong. Failing so someone looks.")

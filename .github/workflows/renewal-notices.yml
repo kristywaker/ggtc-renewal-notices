@@ -37,8 +37,8 @@ jobs:
         env:
           STRIPE_READ_KEY: ${{ secrets.STRIPE_READ_KEY }}
           GHL_WEBHOOK_URL: ${{ secrets.GHL_WEBHOOK_URL }}
-          # Scheduled runs use the repository variable NOTIFY_MODE (dry-run until switched to live).
-          MODE: ${{ github.event.inputs.mode || vars.NOTIFY_MODE || 'dry-run' }}
+          # Manual runs pass a mode; scheduled runs use "mode" in config.json.
+          MODE: ${{ github.event.inputs.mode }}
         run: python notify.py
 
       - name: Save the sent log
