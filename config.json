@@ -1,4 +1,9 @@
 {
   "mode": "live",
-  "ghl_webhook_url": "https://services.leadconnectorhq.com/hooks/QlkIIX2Bzqdl4Tvxh1Wy/webhook-trigger/0b811db1-703e-4a81-aacd-56c861adee71"
+  "ghl_webhook_url": "https://services.leadconnectorhq.com/hooks/QlkIIX2Bzqdl4Tvxh1Wy/webhook-trigger/0b811db1-703e-4a81-aacd-56c861adee71",
+  "skip_renewals": [
+    "sub_1QaLzSEKb77zLvRUNmCnA2DX:1798310458",
+    "sub_1QagAbEKb77zLvRU0k46vjsY:1798388029",
+    "sub_1SjYGVEKb77zLvRUPCXnyNhC:1798519267"
+  ]
 }

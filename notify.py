@@ -289,7 +289,9 @@ def main():
     if yearly_total == 0:
         sys.exit("Found 0 yearly subscriptions: the Stripe key or data looks wrong. Failing so someone looks.")
 
-    pending = [(k, p) for k, p in due if k not in state["sent"]]
+    # Renewals Gogo handles by hand (config.json "skip_renewals": "<sub_id>:<period_end>").
+    skip = set(CONFIG.get("skip_renewals", []))
+    pending = [(k, p) for k, p in due if k not in state["sent"] and k not in skip]
     already = len(due) - len(pending)
     summary(f"## GGTC renewal notices ({MODE})\nRun {now.astimezone(ET):%b %-d, %Y %-I:%M %p} ET. "
             f"Yearly subs in Stripe: {yearly_total}. Due in {CATCH_UP_MIN_DAYS}-{LEAD_DAYS} days and not sent yet: "
