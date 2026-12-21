@@ -1,8 +1,22 @@
-## GGTC renewal notices (dry-run)
-Run Dec 21, 2026 10:18 AM ET. Yearly subs in Stripe: 85. Due in 1-7 days and not sent yet: 3. Already sent earlier: 0.
-
-| Name | Email | Phone | Renews | Days | Amount |
-|---|---|---|---|---|---|
-| Casey Breitenbach | caseybreitenbach@gmail.com | +18648098805 | 2026-12-26 | 5 | $670.00 |
-| Doris Behrens | doris.behrens1@gmail.com | +15612122217 | 2026-12-27 | 6 | $670.00 |
-| Chanel Stafford | cstaffordpdr@gmail.com | +19166012864 | 2026-12-28 | 7 | $799.00 |
+### Test payload sent to GHL
+```json
+{
+  "event": "yearly_renewal_7_days",
+  "full_name": "Test Renewal",
+  "first_name": "Test",
+  "last_name": "Renewal",
+  "email": "renewal-test@example.com",
+  "phone": "+15555550123",
+  "renewal_date": "2026-12-31",
+  "renewal_date_text": "December 31, 2026",
+  "days_until_renewal": 7,
+  "amount": 799.0,
+  "amount_text": "$799.00",
+  "currency": "USD",
+  "product": "GoGet'Em Community Yearly",
+  "plan": "Yearly",
+  "stripe_subscription_id": "sub_TEST",
+  "stripe_customer_id": "cus_TEST",
+  "test": true
+}
+```
