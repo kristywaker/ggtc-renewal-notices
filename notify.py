@@ -179,7 +179,7 @@ def build_payload(sub, cust, product_name, amount_cents, renew_dt, days_out):
     }
 
 
-def renewal_amount(sub, item):
+def plan_amount(sub, item):
     price = item["price"]
     cents = (price.get("unit_amount") or 0) * (item.get("quantity") or 1)
     disc = sub.get("discount") or {}
@@ -190,6 +190,32 @@ def renewal_amount(sub, item):
         elif coupon.get("amount_off"):
             cents = max(0, cents - coupon["amount_off"])
     return cents
+
+
+def renewal_amount(sub, item):
+    """What the member is expected to be charged at renewal.
+
+    GoHighLevel applies its coupons as a negative line item when each renewal
+    invoice is created, so the subscription itself shows the full plan price.
+    The last paid invoice on the subscription is the best predictor of the
+    next charge. Falls back to the plan price only when no paid invoice exists.
+    A permission error on invoices stops the run (so the watchdog alerts)
+    instead of sending a wrong amount.
+    Returns (cents, source).
+    """
+    try:
+        invs = stripe_get("invoices", {"subscription": sub["id"], "status": "paid", "limit": 10})["data"]
+    except RuntimeError as e:
+        if "HTTP 401" in str(e) or "HTTP 403" in str(e):
+            raise RuntimeError("Stripe key cannot read invoices. Add Invoices: Read to the "
+                               "restricted key so renewal amounts include GHL coupons. " + str(e))
+        raise
+    invs = [i for i in invs if (i.get("total") or 0) > 0
+            and i.get("billing_reason") in ("subscription_cycle", "subscription_create", "subscription_update")]
+    if invs:
+        last = max(invs, key=lambda i: i.get("created") or 0)
+        return last["total"], f"last paid invoice {last['id']}"
+    return plan_amount(sub, item), "plan price (no paid invoice found)"
 
 
 def find_due(now):
@@ -232,12 +258,18 @@ def find_due(now):
         if not email:
             skipped.append((who, "no email in Stripe"))
             continue
-        amount = renewal_amount(sub, it)
+        amount, amount_source = renewal_amount(sub, it)
+        plan = plan_amount(sub, it)
+        if amount != plan:
+            log(f"{who}: renewal amount {money(amount)} from {amount_source}, plan price {money(plan)}")
         if amount <= 0:
             skipped.append((who, "$0 renewal"))
             continue
         key = f"{sub['id']}:{period_end}"
-        due.append((key, build_payload(sub, cust, product_name, amount, renew_dt, days_out)))
+        payload = build_payload(sub, cust, product_name, amount, renew_dt, days_out)
+        payload["amount_source"] = amount_source
+        payload["plan_price"] = round(plan / 100, 2)
+        due.append((key, payload))
     return yearly_total, due, skipped
 
 
