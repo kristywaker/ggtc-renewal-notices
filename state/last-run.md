@@ -1,5 +1,5 @@
 ## GGTC renewal notices (live)
-Run Dec 29, 2026 4:17 PM ET. Yearly subs in Stripe: 84. Due in 1-7 days and not sent yet: 0. Already sent earlier: 6.
+Run Dec 29, 2026 9:45 PM ET. Yearly subs in Stripe: 84. Due in 1-7 days and not sent yet: 0. Already sent earlier: 6.
 
 
 **Skipped (inside the window but will not be notified):**
