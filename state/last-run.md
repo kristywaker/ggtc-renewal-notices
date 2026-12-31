@@ -1,7 +1,6 @@
 ## GGTC renewal notices (live)
-Run Dec 30, 2026 8:06 PM ET. Yearly subs in Stripe: 83. Due in 1-7 days and not sent yet: 0. Already sent earlier: 6.
+Run Dec 31, 2026 4:32 AM ET. Yearly subs in Stripe: 82. Due in 1-7 days and not sent yet: 1. Already sent earlier: 4.
 
-
-**Skipped (inside the window but will not be notified):**
-- Beth Manning <realtorbethmanning@gmail.com>: set to cancel, will not renew
-- Kelly Hall <kellyhallconsulting@gmail.com>: set to cancel, will not renew
+| Name | Email | Phone | Renews | Days | Amount |
+|---|---|---|---|---|---|
+| Migdalia Figueroa | figshealthinsurance5@gmail.com | +18134333170 | 2027-01-07 | 7 | $799.00 |
